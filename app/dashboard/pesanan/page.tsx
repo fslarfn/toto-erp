@@ -3,7 +3,7 @@ import DesktopOnly from "@/components/layout/DesktopOnly";
 import { useState, useRef, useEffect, useCallback, useMemo, memo } from "react";
 import { usePesanan, PAGE_SIZE, EMPTY_BUFFER, PesananRow, isRowFilled } from "@/lib/pesanan-store";
 import * as XLSX from "xlsx";
-import { belongsToInputPeriod, pesananToday } from "@/lib/pesanan-input";
+import { belongsToInputPeriod, normalizePesananDate, pesananToday } from "@/lib/pesanan-input";
 
 type ColKey = "tanggal" | "customer" | "deskripsi" | "ukuran" | "qty";
 const COL_KEYS: ColKey[] = ["tanggal", "customer", "deskripsi", "ukuran", "qty"];
@@ -148,10 +148,11 @@ const TableRow = memo(function TableRow({
                                 // Ambil nilai cell pertama dari clipboard untuk update tampilan lokal
                                 const rawText = e.clipboardData.getData("text");
                                 const firstCell = rawText.split(/\r?\n/)[0]?.split("\t")[0] ?? "";
+                                const normalizedFirstCell = key === "tanggal" ? normalizePesananDate(firstCell) : firstCell;
                                 // Hapus editing flag agar sync dari store tidak diblok setelah paste
                                 editingCols.current.delete(key);
                                 // Update tampilan cell saat ini langsung tanpa menunggu store
-                                setLocalVals(prev => ({ ...prev, [key]: firstCell }));
+                                setLocalVals(prev => ({ ...prev, [key]: normalizedFirstCell }));
                                 // Delegasikan ke parent untuk handle multi-cell paste + simpan ke store
                                 onPaste(e, ri, ci);
                             }}

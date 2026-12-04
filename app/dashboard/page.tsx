@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { usePesanan, isRowFilled, PesananRow } from "@/lib/pesanan-store";
 import { useAuth } from "@/lib/auth";
@@ -23,6 +24,8 @@ const PROD_COLORS: Record<string, string> = {
 };
 
 export default function DashboardPage() {
+    const pathname = usePathname();
+    const operatingUnit = pathname.startsWith("/dashboard/sidoarjo") ? "toto_sidoarjo" : "toto_pusat";
     const { cashFlow, materials, bankAccounts, getComputedBalance } = useStore();
     const { rows: pesananRows } = usePesanan();
     const { user } = useAuth();
@@ -96,7 +99,11 @@ export default function DashboardPage() {
     // (tabel orders legacy tumpang-tindih sehingga dulu terhitung dobel ~2x).
     // Diambil langsung dari DB lewat fungsi bersama lib/piutang —
     // query & rumus SAMA PERSIS dengan Executive Cockpit.
-    const { data: piutang } = useSWR("piutang-summary", fetchPiutangSummary, { dedupingInterval: 5000 });
+    const { data: piutang } = useSWR(
+        ["piutang-summary", operatingUnit],
+        () => fetchPiutangSummary(operatingUnit),
+        { dedupingInterval: 5000 }
+    );
     const totalAR = piutang?.total ?? 0;
     const unpaidInvoiceCount = piutang?.invoiceCount ?? 0;
 

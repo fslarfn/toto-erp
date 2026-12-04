@@ -64,7 +64,7 @@ export function computePiutang(rows: PiutangRowLike[]): { total: number; invoice
  * Catatan: baris is_paid NULL (belum pernah ditandai) TIDAK ikut — sama
  * dengan perilaku Cockpit selama ini.
  */
-export async function fetchUnpaidPesananRows(): Promise<PiutangRowLike[]> {
+export async function fetchUnpaidPesananRows(operatingUnit = "toto_pusat"): Promise<PiutangRowLike[]> {
     const all: PiutangRowLike[] = [];
     let from = 0;
     while (true) {
@@ -72,6 +72,7 @@ export async function fetchUnpaidPesananRows(): Promise<PiutangRowLike[]> {
             .from("pesanan_rows")
             .select("id, no_inv, customer, tanggal, harga, ukuran, qty, is_paid")
             .eq("is_paid", false)
+            .eq("operating_unit", operatingUnit)
             .order("id", { ascending: true })
             .range(from, from + 999);
         if (error) throw error;
@@ -86,6 +87,6 @@ export async function fetchUnpaidPesananRows(): Promise<PiutangRowLike[]> {
 }
 
 /** Ringkasan piutang langsung dari DB — dipakai Dashboard & Cockpit. */
-export async function fetchPiutangSummary(): Promise<{ total: number; invoiceCount: number }> {
-    return computePiutang(await fetchUnpaidPesananRows());
+export async function fetchPiutangSummary(operatingUnit = "toto_pusat"): Promise<{ total: number; invoiceCount: number }> {
+    return computePiutang(await fetchUnpaidPesananRows(operatingUnit));
 }

@@ -64,6 +64,7 @@ export async function createCustomerPaymentCashFlow(input: {
   bankAccount: string;
   accountId: string | null;
   createdBy: string;
+  operatingUnit?: "toto_pusat" | "toto_sidoarjo";
 }) {
   const id = crypto.randomUUID();
   const { data, error } = await supabase.from("cash_flow").insert({
@@ -79,13 +80,17 @@ export async function createCustomerPaymentCashFlow(input: {
     is_test: false,
     is_adjustment: false,
     transfer_group: null,
+    operating_unit: input.operatingUnit ?? "toto_pusat",
   }).select("id,type,category,amount,description,date,bank_account,account_id,created_by,is_test,is_adjustment,transfer_group").single();
   if (error) throw error;
   if (!data) throw new Error("Konfirmasi transaksi belum diterima. Periksa riwayat sebelum menginput ulang.");
   return data;
 }
 
-export async function loadOpenCustomerInvoices() {
+export async function loadOpenCustomerInvoices(operatingUnit: "toto_pusat" | "toto_sidoarjo" = "toto_pusat") {
+  // Buku pembantu piutang dan jurnal otomatis saat ini baru tersedia untuk
+  // Toto Pusat. Jangan pernah menampilkan invoice pusat pada transaksi cabang.
+  if (operatingUnit === "toto_sidoarjo") return [] as OpenCustomerInvoiceRow[];
   const rows: OpenCustomerInvoiceRow[] = [];
   for (let from = 0; ; from += POSTGREST_PAGE_SIZE) {
     const { data, error } = await supabase.rpc("load_open_customer_invoices")
@@ -99,7 +104,8 @@ export async function loadOpenCustomerInvoices() {
 }
 
 /** Selalu mencari ke seluruh invoice terbuka di database, bukan cache browser. */
-export async function searchCustomerInvoices(query: string) {
+export async function searchCustomerInvoices(query: string, operatingUnit: "toto_pusat" | "toto_sidoarjo" = "toto_pusat") {
+  if (operatingUnit === "toto_sidoarjo") return [] as OpenCustomerInvoiceRow[];
   const normalized = query.trim();
   if (!normalized) return [] as OpenCustomerInvoiceRow[];
   const { data, error } = await supabase.rpc("search_customer_invoices", { p_query: normalized });

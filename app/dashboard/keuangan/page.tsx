@@ -1,6 +1,7 @@
 "use client";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { CashFlow } from "@/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -65,6 +66,8 @@ type FormState = {
 };
 
 export default function KeuanganPage() {
+    const pathname = usePathname();
+    const operatingUnit = pathname.startsWith("/dashboard/sidoarjo") ? "toto_sidoarjo" : "toto_pusat";
     const { user } = useAuth();
     const { cashFlow, bankAccounts, updateCashFlow, deleteCashFlow, addTransfer, getComputedBalance, addAdjustment, syncAllBalances, acceptCashFlow, refreshFinance, financeError } = useStore();
     const [recentCashFlowId, setRecentCashFlowId] = useState<string>();
@@ -137,7 +140,7 @@ export default function KeuanganPage() {
         const refresh = async () => {
             setLoadingInvoices(true);
             try {
-                const rows = await loadOpenCustomerInvoices();
+                const rows = await loadOpenCustomerInvoices(operatingUnit);
                 if (!cancelled) {
                     setOpenInvoices(rows);
                     setInvoiceLoadError("");
@@ -153,12 +156,12 @@ export default function KeuanganPage() {
         };
         const stop = startAutoRefresh(refresh, window, document,
             () => document.visibilityState === "visible" && navigator.onLine);
-        const channel = supabase.channel("finance-open-invoice-status")
-            .on("postgres_changes", { event: "*", schema: "public", table: "pesanan_rows" },
+        const channel = supabase.channel(`finance-open-invoice-status-${operatingUnit}`)
+            .on("postgres_changes", { event: "*", schema: "public", table: "pesanan_rows", filter: `operating_unit=eq.${operatingUnit}` },
                 () => window.dispatchEvent(new Event("erp:payment-changed")))
             .subscribe();
         return () => { cancelled = true; stop(); void supabase.removeChannel(channel); };
-    }, [isInvoiceIncome]);
+    }, [isInvoiceIncome, operatingUnit]);
 
     useEffect(() => {
         if (!isInvoiceIncome || !deferredInvoiceQuery) {
@@ -169,7 +172,7 @@ export default function KeuanganPage() {
         let cancelled = false;
         setSearchingInvoices(true);
         const timer = window.setTimeout(() => {
-            void searchCustomerInvoices(deferredInvoiceQuery)
+            void searchCustomerInvoices(deferredInvoiceQuery, operatingUnit)
                 .then((rows) => {
                     if (!cancelled) {
                         setInvoiceSearchResults(rows);
@@ -197,7 +200,7 @@ export default function KeuanganPage() {
             cancelled = true;
             window.clearTimeout(timer);
         };
-    }, [deferredInvoiceQuery, isInvoiceIncome, openInvoices]);
+    }, [deferredInvoiceQuery, isInvoiceIncome, openInvoices, operatingUnit]);
 
     const chooseInvoice = (invoice: OpenCustomerInvoiceRow) => {
         const generatedDescription = `Pembayaran invoice ${invoice.invoice_number || invoice.invoice_key} — ${invoice.customer_name}`;
@@ -271,6 +274,7 @@ export default function KeuanganPage() {
             const savedCashFlow = await createCustomerPaymentCashFlow({
                 ...cashFlowInput,
                 accountId: bankAccounts.find((account) => account.name === form.kas)?.id ?? null,
+                operatingUnit,
             });
             // Use the confirmed DB row immediately, even if realtime is disconnected.
             acceptCashFlow(savedCashFlow);

@@ -254,8 +254,8 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
         const baseline = financeState.current;
         try {
             const [cf, ba] = await Promise.all([
-                fetchAllPaged((f, t) => supabase.from("cash_flow").select("id, type, category, amount, description, date, bank_account, account_id, created_by, is_test, is_adjustment, transfer_group").order("id").range(f, t)),
-                fetchAllPaged((f, t) => supabase.from("bank_accounts").select("id, name, bank, account_number, balance, initial_balance").order("id").range(f, t)),
+                fetchAllPaged((f, t) => supabase.from("cash_flow").select("id, type, category, amount, description, date, bank_account, account_id, created_by, is_test, is_adjustment, transfer_group").eq("operating_unit", operatingUnit).order("id").range(f, t)),
+                fetchAllPaged((f, t) => supabase.from("bank_accounts").select("id, name, bank, account_number, balance, initial_balance").eq("operating_unit", operatingUnit).order("id").range(f, t)),
             ]);
             if (cancelledRef.current || revision !== storeWriteRevision || pendingStoreWrites > 0) return;
             setCashFlow(current => mergeLiveSnapshot(baseline.cashFlow, current, cf.map(dbToCashFlow)));
@@ -265,7 +265,7 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
             setFinanceError("Data keuangan belum berhasil diperbarui. Riwayat dan saldo mungkin belum terbaru.");
             throw error;
         } finally { financeRefreshing.current = false; }
-    }, []);
+    }, [operatingUnit]);
 
     useEffect(() => {
         if (!started) return;
@@ -299,7 +299,7 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
     useEffect(() => {
         if (!started) return;
         const channel = supabase
-            .channel("realtime_general_store")
+            .channel(`realtime_general_store_${operatingUnit}`)
             // Orders/payments legacy sengaja tidak disubscribe: seluruh UI aktif
             // memakai pesanan_rows dan cash_flow sebagai sumber kebenaran.
             // 1. Materials
@@ -322,7 +322,7 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
                 else if (eventType === "DELETE") setMaterials(prev => prev.filter(x => x.id !== (o as Record<string, unknown>).id));
             })
             // 2. Cash Flow
-            .on("postgres_changes", { event: "*", schema: "public", table: "cash_flow" }, (payload) => {
+            .on("postgres_changes", { event: "*", schema: "public", table: "cash_flow", filter: `operating_unit=eq.${operatingUnit}` }, (payload) => {
                 const { eventType, new: n, old: o } = payload;
                 if (eventType === "INSERT") {
                     // Idempoten: lewati bila id sudah ada (mis. sudah ditambah optimistic
@@ -350,7 +350,7 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
                 // recalculate handled by useEffect when cashFlow state settles
             })
             // 3. Bank Accounts
-            .on("postgres_changes", { event: "*", schema: "public", table: "bank_accounts" }, (payload) => {
+            .on("postgres_changes", { event: "*", schema: "public", table: "bank_accounts", filter: `operating_unit=eq.${operatingUnit}` }, (payload) => {
                 const { eventType, new: n, old: o } = payload;
                 if (eventType === "INSERT") {
                     const account = dbToBankAccount(n as Record<string, unknown>);
@@ -428,13 +428,13 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
             prev.map((b) => {
                 if (b.id === id) {
                     const newBal = b.balance + delta;
-                    runWrite("Memperbarui saldo rekening", supabase.from("bank_accounts").update({ balance: newBal }).eq("id", id));
+                    runWrite("Memperbarui saldo rekening", supabase.from("bank_accounts").update({ balance: newBal }).eq("id", id).eq("operating_unit", operatingUnit));
                     return { ...b, balance: newBal };
                 }
                 return b;
             })
         );
-    }, []);
+    }, [operatingUnit]);
 
     const addCashFlow = useCallback((entry: CashFlowInput) => {
         const id = crypto.randomUUID();
@@ -457,11 +457,11 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
         // Optimistic: realtime juga akan menyusulkan. Saldo = TERHITUNG dari cash_flow
         // (lihat lib/balance.computeBalance) → tidak ada lagi mutasi balance manual.
         setCashFlow(prev => [newCf, ...prev]);
-        runWrite("Menambah transaksi keuangan", supabase.from("cash_flow").insert(cashFlowToDb(newCf)), () => {
+        runWrite("Menambah transaksi keuangan", supabase.from("cash_flow").insert({ ...cashFlowToDb(newCf), operating_unit: operatingUnit }), () => {
             setCashFlow((prev) => prev.filter((row) => row.id !== id));
         });
         return newCf;
-    }, [bankAccounts]);
+    }, [bankAccounts, operatingUnit]);
 
     const addTransfer = useCallback((p: { fromAccountId: string; toAccountId: string; amount: number; date: string; description?: string; createdBy?: string }) => {
         const nameOf = (accId: string) => bankAccounts.find(b => b.id === accId)?.name ?? "";
@@ -469,10 +469,13 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
         const outRow: CashFlow = { ...out, id: crypto.randomUUID(), bankAccount: nameOf(out.accountId!) };
         const innRow: CashFlow = { ...inn, id: crypto.randomUUID(), bankAccount: nameOf(inn.accountId!) };
         setCashFlow(prev => [innRow, outRow, ...prev]);
-        runWrite("Mencatat mutasi rekening", supabase.from("cash_flow").insert([cashFlowToDb(outRow), cashFlowToDb(innRow)]), () => {
+        runWrite("Mencatat mutasi rekening", supabase.from("cash_flow").insert([
+            { ...cashFlowToDb(outRow), operating_unit: operatingUnit },
+            { ...cashFlowToDb(innRow), operating_unit: operatingUnit },
+        ]), () => {
             setCashFlow((prev) => prev.filter((row) => row.id !== outRow.id && row.id !== innRow.id));
         });
-    }, [bankAccounts]);
+    }, [bankAccounts, operatingUnit]);
 
     const updateCashFlow = useCallback(async (id: string, updates: Partial<CashFlow>) => {
         const oldRecord = cashFlow.find(c => c.id === id);
@@ -485,14 +488,14 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
         storeWriteRevision++;
         try {
             const { data, error } = await supabase.from("cash_flow")
-                .update(cashFlowToDb(patch)).eq("id", id).select("id").single();
+                .update(cashFlowToDb(patch)).eq("id", id).eq("operating_unit", operatingUnit).select("id").single();
             if (error) throw new Error(error.message);
             if (!data) throw new Error("Transaksi tidak berhasil diperbarui.");
             setCashFlow(prev => prev.map(c => c.id === id ? { ...c, ...patch } : c));
         } finally {
             pendingStoreWrites--;
         }
-    }, [cashFlow, bankAccounts]);
+    }, [cashFlow, bankAccounts, operatingUnit]);
 
     const deleteCashFlow = useCallback(async (id: string) => {
         const target = cashFlow.find(c => c.id === id);
@@ -501,9 +504,9 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
         pendingStoreWrites++;
         storeWriteRevision++;
         try {
-            const { error } = await supabase.rpc("delete_cash_flow_with_dependents", {
-                p_cash_flow_id: id,
-            });
+            const { error } = operatingUnit === "toto_sidoarjo"
+                ? await supabase.from("cash_flow").delete().eq("id", id).eq("operating_unit", operatingUnit)
+                : await supabase.rpc("delete_cash_flow_with_dependents", { p_cash_flow_id: id });
             if (error) throw new Error(error.message);
 
             setCashFlow((prev) => prev.filter((c) => c.id !== id));
@@ -515,7 +518,7 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
             pendingStoreWrites--;
         }
         // Saldo diturunkan dari cash_flow sehingga akan ikut berubah bersama data.
-    }, [cashFlow]);
+    }, [cashFlow, operatingUnit]);
 
     const addPayment = useCallback((payment: Omit<Payment, "id">) => {
         const newPayment = { ...payment, id: crypto.randomUUID() };
@@ -571,10 +574,10 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
             transferGroup: null,
         };
         setCashFlow(prev => [entry, ...prev]);
-        runWrite("Mencatat penyesuaian saldo", supabase.from("cash_flow").insert(cashFlowToDb(entry)), () => {
+        runWrite("Mencatat penyesuaian saldo", supabase.from("cash_flow").insert({ ...cashFlowToDb(entry), operating_unit: operatingUnit }), () => {
             setCashFlow((prev) => prev.filter((row) => row.id !== id));
         });
-    }, [bankAccounts, cashFlow]);
+    }, [bankAccounts, cashFlow, operatingUnit]);
 
     const reconcile = useCallback((opts?: { includeTest?: boolean }) => {
         // Saldo terhitung untuk rekonsiliasi: KECUALIKAN entri penyesuaian (is_adjustment)
@@ -589,16 +592,20 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
             return prev.map(bank => {
                 const newBalance = computeBalance(bank.id, prev, cashFlow);
                 if (Math.abs(bank.balance - newBalance) > 0.01) {
-                    runWrite("Menyinkronkan saldo rekening", supabase.from("bank_accounts").update({ balance: newBalance }).eq("id", bank.id));
+                    runWrite("Menyinkronkan saldo rekening", supabase.from("bank_accounts").update({ balance: newBalance }).eq("id", bank.id).eq("operating_unit", operatingUnit));
                     return { ...bank, balance: newBalance };
                 }
                 return bank;
             });
         });
-    }, [cashFlow]);
+    }, [cashFlow, operatingUnit]);
 
     // Tombol "Sinkronkan Saldo": SATU batch idempotent di server (RPC).
     const syncAllBalances = useCallback(async (): Promise<AccountReconciliation[]> => {
+        if (operatingUnit === "toto_sidoarjo") {
+            recalculateBalances();
+            return reconcileAccounts(bankAccounts, cashFlow);
+        }
         const { data, error } = await supabase.rpc("sync_all_balances");
         if (error) {
             // Fallback: hitung & tulis dari client bila RPC belum ada di DB.
@@ -618,7 +625,7 @@ export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { chil
             computedBalance: Number(r.new_balance),
             diff: Number(r.new_balance) - Number(r.old_balance),
         }));
-    }, [bankAccounts, cashFlow, recalculateBalances]);
+    }, [bankAccounts, cashFlow, recalculateBalances, operatingUnit]);
 
     // CATATAN: auto-sync saldo dihapus sengaja.
     // Sebelumnya saldo "tersimpan" (bank_accounts.balance) ditimpa otomatis dengan

@@ -3,7 +3,7 @@ import { createContext, useContext, useState, useEffect, useCallback, ReactNode,
 import { supabase } from "@/lib/supabase-client";
 import { useAuth } from "@/lib/auth";
 import { pushNotify } from "@/lib/notify";
-import { PesananSaveQueue, pesananToday } from "@/lib/pesanan-input";
+import { normalizePesananDate, PesananSaveQueue, pesananToday } from "@/lib/pesanan-input";
 
 /* ================================================================
    PESANAN STORE — Supabase-backed with pagination support
@@ -189,7 +189,7 @@ export function PesananProvider({ children, operatingUnit = "toto_pusat" }: { ch
     const mapRows = (data: any[]): PesananRow[] => {
         return data.map((r: Record<string, unknown>) => ({
             id: r.id as number,
-            tanggal: (r.tanggal as string) || "",
+            tanggal: normalizePesananDate(r.tanggal as string),
             customer: (r.customer as string) || "",
             deskripsi: (r.deskripsi as string) || "",
             ukuran: (r.ukuran as string) || "",
@@ -515,6 +515,7 @@ export function PesananProvider({ children, operatingUnit = "toto_pusat" }: { ch
                 if (error) throw error;
             } else {
             const cleanPatch: any = { ...finalPatch };
+            if ("tanggal" in cleanPatch) cleanPatch.tanggal = normalizePesananDate(cleanPatch.tanggal);
             // Konversi empty string ke null HANYA untuk field yang MEMANG ADA di patch
             // Jangan tambahkan field baru dengan nilai null (itu akan menimpa data DB yang sudah ada!)
             const fieldsToClean = ["qty", "ukuran", "harga", "tanggal", "printed_at", "shipped_at"];
@@ -668,13 +669,16 @@ export function PesananProvider({ children, operatingUnit = "toto_pusat" }: { ch
     const updateRow = useCallback((id: number, patch: Partial<PesananRow>, autoFlush = false) => {
         id = saveQueue.current.resolve(id);
         setUnsavedRowIds(prev => new Set(prev).add(id));
+        const normalizedPatch = patch.tanggal === undefined
+            ? patch
+            : { ...patch, tanggal: normalizePesananDate(patch.tanggal) };
         setRows((prev) =>
-            prev.map((r) => (r.id === id ? { ...r, ...patch } : r))
+            prev.map((r) => (r.id === id ? { ...r, ...normalizedPatch } : r))
         );
 
         pendingPatches.current[id] = {
             ...(pendingPatches.current[id] || {}),
-            ...patch,
+            ...normalizedPatch,
         };
 
         if (autoFlush) {
