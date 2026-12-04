@@ -99,7 +99,7 @@ type Ctx = {
 
 const PesananCtx = createContext<Ctx | null>(null);
 
-export function PesananProvider({ children }: { children: ReactNode }) {
+export function PesananProvider({ children, operatingUnit = "toto_pusat" }: { children: ReactNode; operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
     const { user, loading: authLoading } = useAuth();
     const isFinishing = user?.role === "finishing";
     const [rows, setRows] = useState<PesananRow[]>(() =>
@@ -163,7 +163,7 @@ export function PesananProvider({ children }: { children: ReactNode }) {
         // Kolom eksplisit = persis yang dipakai mapRows. select("*") ikut menyeret
         // created_at + last_status_change yang TIDAK pernah dipakai store —
         // dua kolom itu justru yang terberat (±16% dari ±9 MB total unduhan).
-        let query = supabase.from("pesanan_rows").select(PESANAN_COLS);
+        let query = supabase.from("pesanan_rows").select(PESANAN_COLS).eq("operating_unit", operatingUnit);
 
         if (year && month && month !== "all") {
             const startDate = `${year}-${String(month).padStart(2, "0")}-01`;
@@ -253,7 +253,7 @@ export function PesananProvider({ children }: { children: ReactNode }) {
         } finally {
             setLoading(false);
         }
-    }, [protectRow, isFinishing]);
+    }, [protectRow, isFinishing, operatingUnit]);
 
     // Lazy-load: fetch SEMUA baris baru dimulai saat ada halaman yang benar-benar
     // memakai store ini (dipicu usePesanan), BUKAN saat provider mount. Provider ini
@@ -338,7 +338,7 @@ export function PesananProvider({ children }: { children: ReactNode }) {
             .channel("realtime_pesanan")
             .on(
                 "postgres_changes",
-                { event: "*", schema: "public", table: "pesanan_rows" },
+                { event: "*", schema: "public", table: "pesanan_rows", filter: `operating_unit=eq.${operatingUnit}` },
                 (payload) => {
                     const { eventType, new: newRow, old: oldRow } = payload;
 
@@ -435,7 +435,7 @@ export function PesananProvider({ children }: { children: ReactNode }) {
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [started, isFinishing]);
+    }, [started, isFinishing, operatingUnit]);
 
     // Safety Lock: Mencegah penutupan tab jika ada data belum tersimpan
     useEffect(() => {
@@ -549,10 +549,10 @@ export function PesananProvider({ children }: { children: ReactNode }) {
                     if (!rowToInsert.tanggal) {
                         rowToInsert.tanggal = pesananToday();
                     }
-                    const rowWithSync = { ...rowToInsert, sync_id: String(id) };
+                    const rowWithSync = { ...rowToInsert, sync_id: String(id), operating_unit: operatingUnit };
                     // A lost insert response is ambiguous: resolve our sync_id before
                     // retrying, so a successful prior insert is not duplicated.
-                    const existing = await supabase.from("pesanan_rows").select("id").eq("sync_id", String(id)).maybeSingle();
+                    const existing = await supabase.from("pesanan_rows").select("id").eq("sync_id", String(id)).eq("operating_unit", operatingUnit).maybeSingle();
                     if (existing.error) throw existing.error;
                     const { data, error } = existing.data
                         ? await supabase.from("pesanan_rows").update(cleanPatch).eq("id", existing.data.id).select("id").single()
@@ -647,7 +647,7 @@ export function PesananProvider({ children }: { children: ReactNode }) {
             }
         }
         return !flushFailed;
-    }), [setRows, isFinishing]);
+    }), [setRows, isFinishing, operatingUnit]);
 
 
     const flushAllRows = useCallback(async () => {
@@ -703,7 +703,7 @@ export function PesananProvider({ children }: { children: ReactNode }) {
             });
         });
 
-        const { error } = await supabase.from("pesanan_rows").update(patch).in("id", uniqueIds);
+        const { error } = await supabase.from("pesanan_rows").update(patch).in("id", uniqueIds).eq("operating_unit", operatingUnit);
         if (error) {
             setRows((current) => current.map((row) => {
                 const previous = previousValues.get(row.id);
@@ -711,7 +711,7 @@ export function PesananProvider({ children }: { children: ReactNode }) {
             }));
             throw error;
         }
-    }, []);
+    }, [operatingUnit]);
 
     // Menghapus total fungsi reset untuk keamanan data (instruksi Faisal 13/04/26)
 
@@ -723,9 +723,9 @@ export function PesananProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const addRow = useCallback(async (data: Partial<PesananRow>) => {
-        const { error } = await supabase.from("pesanan_rows").insert(data);
+        const { error } = await supabase.from("pesanan_rows").insert({ ...data, operating_unit: operatingUnit });
         if (error) throw error;
-    }, []);
+    }, [operatingUnit]);
 
     const importRows = useCallback((data: Partial<PesananRow>[]) => {
         const total = Math.max(data.length, PAGE_SIZE);
@@ -740,7 +740,7 @@ export function PesananProvider({ children }: { children: ReactNode }) {
             const rowsWithData = base.filter(r => isRowFilled(r));
             for (let i = 0; i < rowsWithData.length; i += 100) {
                 const chunk = rowsWithData.slice(i, i + 100);
-                const { error: insErr } = await supabase.from("pesanan_rows").insert(chunk);
+                const { error: insErr } = await supabase.from("pesanan_rows").insert(chunk.map((row) => ({ ...row, operating_unit: operatingUnit })));
                 if (insErr) {
                     console.error("Insert Error:", insErr);
                     alert("Gagal menyimpan data baru: " + insErr.message);
@@ -748,7 +748,7 @@ export function PesananProvider({ children }: { children: ReactNode }) {
                 }
             }
         })();
-    }, []);
+    }, [operatingUnit]);
 
     return (
         <PesananCtx.Provider value={{ rows, loading, failedRowIds, unsavedRowIds, updateRow, updateRowsDirect, flushRow, flushAllRows, addRows, addRow, importRows, fetchFilter, ensureLoaded }}>

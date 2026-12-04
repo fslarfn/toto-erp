@@ -91,7 +91,7 @@ type Ctx = {
 
 const SJCtx = createContext<Ctx | null>(null);
 
-export function SuratJalanProvider({ children }: { children: ReactNode }) {
+export function SuratJalanProvider({ children, operatingUnit = "toto_pusat" }: { children: ReactNode; operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
     const [suratJalans, setSuratJalans] = useState<SuratJalanRow[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -119,7 +119,7 @@ export function SuratJalanProvider({ children }: { children: ReactNode }) {
                 let from = 0;
                 while (true) {
                     const { data, error } = await supabase
-                        .from("surat_jalan").select("*")
+                        .from("surat_jalan").select("*").eq("operating_unit", operatingUnit)
                         .order("tanggal", { ascending: false })
                         .range(from, from + 999);
                     if (error) { console.error("Error fetching surat_jalan:", error); break; }
@@ -138,7 +138,7 @@ export function SuratJalanProvider({ children }: { children: ReactNode }) {
             } catch (e) { console.error("Surat Jalan fetch error:", e); }
             finally { if (!cancelled()) setLoading(false); }
         })();
-    }, []);
+    }, [operatingUnit]);
 
     // Realtime Subscriptions — ikut lazy: baru connect setelah data mulai dimuat.
     useEffect(() => {
@@ -146,7 +146,7 @@ export function SuratJalanProvider({ children }: { children: ReactNode }) {
         const channel = supabase
             .channel("realtime_surat_jalan_store")
             // 1. Headers (surat_jalan)
-            .on("postgres_changes", { event: "*", schema: "public", table: "surat_jalan" }, (payload) => {
+            .on("postgres_changes", { event: "*", schema: "public", table: "surat_jalan", filter: `operating_unit=eq.${operatingUnit}` }, (payload) => {
                 const { eventType, new: n, old: o } = payload;
                 if (eventType === "INSERT") {
                     // Dedup: lewati bila id sudah ada (hindari duplikat dari echo realtime
@@ -184,7 +184,7 @@ export function SuratJalanProvider({ children }: { children: ReactNode }) {
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [started]);
+    }, [started, operatingUnit]);
 
     const addSJ = useCallback(async (sj: Omit<SuratJalanRow, "id" | "statusPengiriman" | "nomorResi" | "catatanPengiriman" | "tanggalDiterima" | "updatedAt">): Promise<string> => {
         const id = `SJ-${Date.now()}`;
@@ -211,6 +211,7 @@ export function SuratJalanProvider({ children }: { children: ReactNode }) {
                 vendor: sj.vendor,
                 ekspedisi: sj.ekspedisi,
                 dibuat_oleh: sj.dibuat_oleh,
+                operating_unit: operatingUnit,
             });
             
             if (err1) throw err1;
@@ -238,7 +239,7 @@ export function SuratJalanProvider({ children }: { children: ReactNode }) {
             alert("Gagal menyimpan Surat Jalan ke Database: " + (err.message || "Unknown Error"));
             throw err;
         }
-    }, []);
+    }, [operatingUnit]);
 
     const deleteSJ = useCallback(async (id: string) => {
         const target = suratJalans.find(s => s.id === id);
@@ -250,7 +251,7 @@ export function SuratJalanProvider({ children }: { children: ReactNode }) {
         setSuratJalans(prev => prev.filter(s => s.id !== id));
 
         try {
-            const { error } = await supabase.from("surat_jalan").delete().eq("id", id);
+            const { error } = await supabase.from("surat_jalan").delete().eq("id", id).eq("operating_unit", operatingUnit);
             if (error) throw error;
         } catch (err: any) {
             console.error("Error deleting surat_jalan:", err);
@@ -258,7 +259,7 @@ export function SuratJalanProvider({ children }: { children: ReactNode }) {
             setSuratJalans(prev => [target, ...prev].sort((a, b) => b.tanggal.localeCompare(a.tanggal)));
             alert("Gagal menghapus Surat Jalan: " + (err.message || "Unknown Error"));
         }
-    }, [suratJalans]);
+    }, [suratJalans, operatingUnit]);
 
     const updateSJStatus = useCallback(async (id: string, partialData: Partial<SuratJalanRow>) => {
         const oldData = suratJalans.find(sj => sj.id === id);
@@ -274,7 +275,7 @@ export function SuratJalanProvider({ children }: { children: ReactNode }) {
             if (partialData.catatanPengiriman !== undefined) dbPayload.catatan_pengiriman = partialData.catatanPengiriman;
             if (partialData.tanggalDiterima !== undefined) dbPayload.tanggal_diterima = partialData.tanggalDiterima;
 
-            const { error } = await supabase.from("surat_jalan").update(dbPayload).eq("id", id);
+            const { error } = await supabase.from("surat_jalan").update(dbPayload).eq("id", id).eq("operating_unit", operatingUnit);
             if (error) throw error;
         } catch (err: any) {
             console.error("Error updating SJ status:", err);
@@ -282,7 +283,7 @@ export function SuratJalanProvider({ children }: { children: ReactNode }) {
             setSuratJalans(prev => prev.map(sj => sj.id === id ? oldData : sj));
             alert("Gagal mengupdate status Surat Jalan: " + (err.message || "Unknown Error"));
         }
-    }, [suratJalans]);
+    }, [suratJalans, operatingUnit]);
 
     return (
         <SJCtx.Provider value={{ suratJalans, loading, addSJ, updateSJStatus, deleteSJ, ensureLoaded }}>

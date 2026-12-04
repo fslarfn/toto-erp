@@ -12,6 +12,7 @@ import { SJBahanProvider } from "@/lib/sj-bahan-store";
 import { TagihanBahanProvider } from "@/lib/tagihan-bahan-store";
 import { QuotationProvider } from "@/lib/quotation-store";
 import { CrmProvider } from "@/lib/crm-store";
+import { StoreProvider } from "@/lib/store";
 import NotificationSettings from "@/components/notifications/NotificationSettings";
 import NotificationPanel from "@/components/NotificationPanel";
 import { useNotifications } from "@/hooks/useNotifications";
@@ -57,7 +58,6 @@ const NAV_ITEMS = [
             { href: "/dashboard/karyawan", label: "Karyawan", module: "keuangan", icon: KaryawanIcon },
             { href: "/dashboard/absensi", label: "Absensi", module: "admin-only", icon: AbsensiIcon },
             { href: "/dashboard/absensi/edit", label: "Edit Absen", module: "faisal-only", icon: EditAbsenIcon },
-            { href: "/dashboard/kuesioner", label: "Kuesioner Tim", module: "faisal-only", icon: ClipboardIcon },
         ],
     },
     {
@@ -343,8 +343,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     );
 
     return (
-        <PesananProvider>
-            <SuratJalanProvider>
+        <StoreProvider key={`store-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
+        <PesananProvider key={`pesanan-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
+            <SuratJalanProvider key={`surat-jalan-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
                 <SJBahanProvider key={`sj-bahan-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
                     <TagihanBahanProvider key={`tagihan-bahan-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
                         <QuotationProvider key={`quotation-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
@@ -547,6 +548,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </SJBahanProvider>
             </SuratJalanProvider>
         </PesananProvider>
+        </StoreProvider>
     );
 }
 

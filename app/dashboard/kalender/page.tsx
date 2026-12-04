@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   CheckCircle2,
   ChevronLeft,
@@ -129,7 +130,9 @@ function categoryLabel(event: CombinedEvent) {
   return CATEGORY_LABELS[event.category as CompanyEventCategory] ?? event.category;
 }
 
-export default function KalenderOperasionalPage() {
+function KalenderOperasionalPage() {
+  const pathname = usePathname();
+  const workspace = pathname.startsWith("/dashboard/sidoarjo") ? "sidoarjo" : "toto";
   const { user } = useAuth();
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(YEARS.includes(currentYear) ? currentYear : 2026);
@@ -153,7 +156,7 @@ export default function KalenderOperasionalPage() {
     setLoading(true);
     setError("");
     try {
-      const result = await loadCompanyCalendarEvents(year);
+      const result = await loadCompanyCalendarEvents(year, workspace);
       setEvents(result.events);
       setMode(result.mode);
     } catch (loadError) {
@@ -162,7 +165,7 @@ export default function KalenderOperasionalPage() {
     } finally {
       setLoading(false);
     }
-  }, [year]);
+  }, [year, workspace]);
 
   useEffect(() => {
     void reload();
@@ -241,7 +244,7 @@ export default function KalenderOperasionalPage() {
     setSaving(true);
     setError("");
     try {
-      await saveCompanyCalendarEvent({ ...form, title: form.title.trim() }, user, mode, editing?.id);
+      await saveCompanyCalendarEvent({ ...form, title: form.title.trim() }, user, mode, workspace, editing?.id);
       setModalOpen(false);
       await reload();
     } catch (saveError) {
@@ -256,7 +259,7 @@ export default function KalenderOperasionalPage() {
     if (!editing || !canManage || !window.confirm(`Hapus agenda “${editing.title}”?`)) return;
     setSaving(true);
     try {
-      await deleteCompanyCalendarEvent(editing.id, mode);
+      await deleteCompanyCalendarEvent(editing.id, mode, workspace);
       setModalOpen(false);
       await reload();
     } catch (deleteError) {
@@ -526,4 +529,8 @@ export default function KalenderOperasionalPage() {
       )}
     </main>
   );
+}
+
+export default function TotoCalendarPage() {
+  return <KalenderOperasionalPage />;
 }

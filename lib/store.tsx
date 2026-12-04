@@ -217,7 +217,7 @@ function runWrite(
         }).finally(() => { pendingStoreWrites--; });
 }
 
-export function StoreProvider({ children }: { children: ReactNode }) {
+export function StoreProvider({ children, operatingUnit = "toto_pusat" }: { children: ReactNode; operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
     const [orders, setOrders] = useState<Order[]>([]);
     const [materials, setMaterials] = useState<Material[]>([]);
     const [cashFlow, setCashFlow] = useState<CashFlow[]>([]);
@@ -281,7 +281,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         (async () => {
             try {
                 const [mats] = await Promise.all([
-                    fetchAllPaged((f, t) => supabase.from("materials").select("id, code, name, category, unit, current_stock, minimum_stock, location, last_updated").order("code").range(f, t)),
+                    fetchAllPaged((f, t) => supabase.from("materials").select("id, code, name, category, unit, current_stock, minimum_stock, location, last_updated").eq("operating_unit", operatingUnit).order("code").range(f, t)),
                     refreshFinance(),
                 ]);
                 if (!cancelled()) {
@@ -293,7 +293,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 if (!cancelled()) setLoading(false);
             }
         })();
-    }, [refreshFinance]);
+    }, [refreshFinance, operatingUnit]);
 
     // Realtime Subscriptions — ikut lazy: baru connect setelah data mulai dimuat.
     useEffect(() => {
@@ -303,7 +303,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             // Orders/payments legacy sengaja tidak disubscribe: seluruh UI aktif
             // memakai pesanan_rows dan cash_flow sebagai sumber kebenaran.
             // 1. Materials
-            .on("postgres_changes", { event: "*", schema: "public", table: "materials" }, (payload) => {
+            .on("postgres_changes", { event: "*", schema: "public", table: "materials", filter: `operating_unit=eq.${operatingUnit}` }, (payload) => {
                 const { eventType, new: n, old: o } = payload;
                 if (eventType === "INSERT") setMaterials(prev => [...prev, dbToMaterial(n as Record<string, unknown>)]);
                 else if (eventType === "UPDATE") {
@@ -377,7 +377,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [started]);
+    }, [started, operatingUnit]);
 
 
     const addOrder = useCallback((orderData: Parameters<AppStore["addOrder"]>[0]) => {
@@ -410,18 +410,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     const addMaterial = useCallback((m: Omit<Material, "id">) => {
         const newMat = { ...m, id: crypto.randomUUID() };
-        runWrite("Menambah material", supabase.from("materials").insert(materialToDb(newMat)));
-    }, []);
+        runWrite("Menambah material", supabase.from("materials").insert({ ...materialToDb(newMat), operating_unit: operatingUnit }));
+    }, [operatingUnit]);
 
     const updateMaterial = useCallback((id: string, updates: Partial<Material>) => {
         setMaterials((prev) => prev.map((m) => (m.id === id ? { ...m, ...updates } : m)));
-        runWrite("Mengubah material", supabase.from("materials").update(materialToDb(updates)).eq("id", id));
-    }, []);
+        runWrite("Mengubah material", supabase.from("materials").update(materialToDb(updates)).eq("id", id).eq("operating_unit", operatingUnit));
+    }, [operatingUnit]);
 
     const deleteMaterial = useCallback((id: string) => {
         setMaterials((prev) => prev.filter((m) => m.id !== id));
-        runWrite("Menghapus material", supabase.from("materials").delete().eq("id", id));
-    }, []);
+        runWrite("Menghapus material", supabase.from("materials").delete().eq("id", id).eq("operating_unit", operatingUnit));
+    }, [operatingUnit]);
 
     const updateBankBalance = useCallback((id: string, delta: number) => {
         setBankAccounts((prev) =>

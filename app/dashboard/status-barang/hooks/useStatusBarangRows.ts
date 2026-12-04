@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 import useSWR from "swr";
 import { supabase } from "@/lib/supabase-client";
 import { PesananRow } from "@/lib/pesanan-store";
@@ -18,7 +19,9 @@ const STATUS_BARANG_COLS =
  * Ditambah fitur Realtime agar sinkron dengan modul Input Pesanan.
  */
 export function useStatusBarangRows(year: number, month: number | "all", readOnly = false) {
-    const key = `status-barang-rows-${readOnly ? "finishing" : "internal"}-${year}-${month}`;
+    const pathname = usePathname();
+    const operatingUnit = pathname.startsWith("/dashboard/sidoarjo") ? "toto_sidoarjo" : "toto_pusat";
+    const key = `status-barang-rows-${operatingUnit}-${readOnly ? "finishing" : "internal"}-${year}-${month}`;
 
     const fetcher = async () => {
         // Operator finishing menerima hasil RPC yang hanya berisi data
@@ -55,7 +58,7 @@ export function useStatusBarangRows(year: number, month: number | "all", readOnl
         let hasMore = true;
 
         while (hasMore) {
-            let query = supabase.from("pesanan_rows").select(STATUS_BARANG_COLS);
+            let query = supabase.from("pesanan_rows").select(STATUS_BARANG_COLS).eq("operating_unit", operatingUnit);
 
             if (month !== "all") {
                 const startDate = `${year}-${String(month).padStart(2, "0")}-01`;
@@ -107,7 +110,7 @@ export function useStatusBarangRows(year: number, month: number | "all", readOnl
             .channel(`status-barang-realtime-${year}-${month}`)
             .on(
                 "postgres_changes",
-                { event: "*", schema: "public", table: "pesanan_rows" },
+                { event: "*", schema: "public", table: "pesanan_rows", filter: `operating_unit=eq.${operatingUnit}` },
                 () => refresh.schedule()
             )
             .subscribe((status) => {
@@ -119,7 +122,7 @@ export function useStatusBarangRows(year: number, month: number | "all", readOnl
             refresh.stop();
             void supabase.removeChannel(channel);
         };
-    }, [year, month, mutate, readOnly]);
+    }, [year, month, mutate, readOnly, operatingUnit]);
 
     // Helper untuk update satu baris di cache lokal & DB
     const updateLocalRow = async (id: number, patch: Partial<PesananRow>) => {
@@ -128,7 +131,7 @@ export function useStatusBarangRows(year: number, month: number | "all", readOnl
         void mutate((current) => current?.map(r => r.id === id ? { ...r, ...patch } : r), false);
 
         // 2. Persist to DB
-        const { error: dbErr } = await supabase.from("pesanan_rows").update(patch).eq("id", id);
+        const { error: dbErr } = await supabase.from("pesanan_rows").update(patch).eq("id", id).eq("operating_unit", operatingUnit);
         if (dbErr) {
             console.error("Failed to update row:", dbErr);
             mutate(); // Rollback on error
@@ -152,7 +155,8 @@ export function useStatusBarangRows(year: number, month: number | "all", readOnl
         const { error: dbErr } = await supabase
             .from("pesanan_rows")
             .update(patch)
-            .in("id", uniqueIds);
+            .in("id", uniqueIds)
+            .eq("operating_unit", operatingUnit);
 
         if (dbErr) {
             console.error("Failed to update invoice rows:", dbErr);

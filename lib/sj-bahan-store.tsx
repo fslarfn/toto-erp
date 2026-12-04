@@ -245,14 +245,14 @@ export function SJBahanProvider({ children, operatingUnit = "toto_pusat" }: { ch
         if (updates.totalMeter !== undefined) dbUp.total_meter = updates.totalMeter;
         if (updates.status !== undefined) dbUp.status = updates.status;
         if (Object.keys(dbUp).length > 0) {
-            supabase.from("sj_bahan").update(dbUp).eq("id", id).then();
+            supabase.from("sj_bahan").update(dbUp).eq("id", id).eq("operating_unit", operatingUnit).then();
         }
-    }, []);
+    }, [operatingUnit]);
 
     const deleteSJBahan = useCallback((id: string) => {
         setSjBahan(prev => prev.filter(s => s.id !== id));
-        supabase.from("sj_bahan").delete().eq("id", id).then();
-    }, []);
+        supabase.from("sj_bahan").delete().eq("id", id).eq("operating_unit", operatingUnit).then();
+    }, [operatingUnit]);
 
     return (
         <SJBahanCtx.Provider value={{ sjBahan, loading, addSJBahan, updateSJBahan, deleteSJBahan, ensureLoaded }}>

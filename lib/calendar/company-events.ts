@@ -13,7 +13,7 @@ export type CompanyEventStatus = "rencana" | "dikonfirmasi" | "dibatalkan";
 
 export type CompanyCalendarEvent = {
   id: string;
-  workspace: "toto";
+  workspace: "toto" | "sidoarjo";
   title: string;
   description: string;
   category: CompanyEventCategory;
@@ -34,7 +34,11 @@ export type CompanyCalendarEventInput = Pick<
 
 export type CalendarStorageMode = "supabase" | "preview";
 
-const PREVIEW_KEY = "toto_calendar_preview_events_v1";
+type CalendarWorkspace = CompanyCalendarEvent["workspace"];
+
+function previewKey(workspace: CalendarWorkspace) {
+  return `toto_calendar_preview_events_${workspace}_v1`;
+}
 
 function isMissingCalendarSchema(error: unknown) {
   const value = error as { code?: string; message?: string } | null;
@@ -44,31 +48,31 @@ function isMissingCalendarSchema(error: unknown) {
     || value?.message?.toLowerCase().includes("company_calendar_events") === true;
 }
 
-function readPreviewEvents(): CompanyCalendarEvent[] {
+function readPreviewEvents(workspace: CalendarWorkspace): CompanyCalendarEvent[] {
   if (typeof window === "undefined") return [];
   try {
-    return JSON.parse(localStorage.getItem(PREVIEW_KEY) || "[]") as CompanyCalendarEvent[];
+    return JSON.parse(localStorage.getItem(previewKey(workspace)) || "[]") as CompanyCalendarEvent[];
   } catch {
     return [];
   }
 }
 
-function writePreviewEvents(events: CompanyCalendarEvent[]) {
-  localStorage.setItem(PREVIEW_KEY, JSON.stringify(events));
+function writePreviewEvents(workspace: CalendarWorkspace, events: CompanyCalendarEvent[]) {
+  localStorage.setItem(previewKey(workspace), JSON.stringify(events));
 }
 
 function overlapsYear(event: CompanyCalendarEvent, year: number) {
   return event.start_date <= `${year}-12-31` && event.end_date >= `${year}-01-01`;
 }
 
-export async function loadCompanyCalendarEvents(year: number): Promise<{
+export async function loadCompanyCalendarEvents(year: number, workspace: CalendarWorkspace = "toto"): Promise<{
   events: CompanyCalendarEvent[];
   mode: CalendarStorageMode;
 }> {
   const { data, error } = await supabase
     .from("company_calendar_events")
     .select("*")
-    .eq("workspace", "toto")
+    .eq("workspace", workspace)
     .lte("start_date", `${year}-12-31`)
     .gte("end_date", `${year}-01-01`)
     .order("start_date", { ascending: true });
@@ -77,7 +81,7 @@ export async function loadCompanyCalendarEvents(year: number): Promise<{
     return { events: (data ?? []) as CompanyCalendarEvent[], mode: "supabase" };
   }
   if (isMissingCalendarSchema(error)) {
-    return { events: readPreviewEvents().filter((event) => overlapsYear(event, year)), mode: "preview" };
+    return { events: readPreviewEvents(workspace).filter((event) => overlapsYear(event, year)), mode: "preview" };
   }
   throw error;
 }
@@ -86,10 +90,11 @@ export async function saveCompanyCalendarEvent(
   input: CompanyCalendarEventInput,
   actor: { username: string },
   mode: CalendarStorageMode,
+  workspace: CalendarWorkspace = "toto",
   id?: string,
 ) {
   if (mode === "preview") {
-    const events = readPreviewEvents();
+    const events = readPreviewEvents(workspace);
     const now = new Date().toISOString();
     if (id) {
       const index = events.findIndex((event) => event.id === id);
@@ -100,24 +105,24 @@ export async function saveCompanyCalendarEvent(
         updated_by_username: actor.username,
         updated_at: now,
       };
-      writePreviewEvents(events);
+      writePreviewEvents(workspace, events);
       return events[index];
     }
     const created: CompanyCalendarEvent = {
       id: crypto.randomUUID(),
-      workspace: "toto",
+      workspace,
       ...input,
       created_by_username: actor.username,
       updated_by_username: actor.username,
       created_at: now,
       updated_at: now,
     };
-    writePreviewEvents([...events, created]);
+    writePreviewEvents(workspace, [...events, created]);
     return created;
   }
 
   const payload = {
-    workspace: "toto" as const,
+    workspace,
     ...input,
     updated_by_username: actor.username,
     ...(id ? {} : { created_by_username: actor.username }),
@@ -130,9 +135,9 @@ export async function saveCompanyCalendarEvent(
   return data as CompanyCalendarEvent;
 }
 
-export async function deleteCompanyCalendarEvent(id: string, mode: CalendarStorageMode) {
+export async function deleteCompanyCalendarEvent(id: string, mode: CalendarStorageMode, workspace: CalendarWorkspace = "toto") {
   if (mode === "preview") {
-    writePreviewEvents(readPreviewEvents().filter((event) => event.id !== id));
+    writePreviewEvents(workspace, readPreviewEvents(workspace).filter((event) => event.id !== id));
     return;
   }
   const { error } = await supabase.from("company_calendar_events").delete().eq("id", id);

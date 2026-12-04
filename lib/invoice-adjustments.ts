@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase-client";
 import { normalizeInvoiceNumber } from "@/lib/payments/legacy-payment-policy";
 export { calculateInvoiceAmounts, type InvoiceAmounts } from "@/lib/invoice-adjustment-calculations";
@@ -17,6 +18,7 @@ export type InvoiceAdjustment = {
 
 
 const LOCAL_STORAGE_KEY = "toto:invoice-adjustments:local";
+const SIDOARJO_PREFIX = "SIDOARJO:";
 const CHANGE_EVENT = "erp:invoice-adjustments-changed";
 
 function nonNegative(value: unknown): number {
@@ -24,10 +26,10 @@ function nonNegative(value: unknown): number {
     return Number.isFinite(number) && number > 0 ? Math.round(number) : 0;
 }
 
-function readLocal(): InvoiceAdjustment[] {
+function readLocal(storageKey: string): InvoiceAdjustment[] {
     if (typeof window === "undefined") return [];
     try {
-        const stored = JSON.parse(window.localStorage.getItem(LOCAL_STORAGE_KEY) || "[]");
+        const stored = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
         if (!Array.isArray(stored)) return [];
         return stored
             .map((item): InvoiceAdjustment => ({
@@ -43,8 +45,8 @@ function readLocal(): InvoiceAdjustment[] {
     }
 }
 
-function writeLocal(items: InvoiceAdjustment[]) {
-    window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(items));
+function writeLocal(storageKey: string, items: InvoiceAdjustment[]) {
+    window.localStorage.setItem(storageKey, JSON.stringify(items));
     window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
@@ -61,18 +63,25 @@ function toMap(items: InvoiceAdjustment[]) {
  * dan disimpan ke Supabase.
  */
 export function useInvoiceAdjustments() {
+    const pathname = usePathname();
+    const isSidoarjo = pathname.startsWith("/dashboard/sidoarjo");
+    const prefix = isSidoarjo ? SIDOARJO_PREFIX : "";
+    const storageKey = isSidoarjo ? "toto:sidoarjo:invoice-adjustments:local" : LOCAL_STORAGE_KEY;
     const [items, setItems] = useState<InvoiceAdjustment[]>([]);
     const [storage, setStorage] = useState<"loading" | "database" | "local-preview">("loading");
 
     const reload = useCallback(async () => {
-        const { data, error } = await supabase
+        let query = supabase
             .from("invoice_adjustments")
             .select("invoice_number,dp_amount,manual_dp_amount,discount_amount,updated_at")
             .order("updated_at", { ascending: false });
+        if (isSidoarjo) query = query.like("invoice_number", `${SIDOARJO_PREFIX}%`);
+        else query = query.not("invoice_number", "like", `${SIDOARJO_PREFIX}%`);
+        const { data, error } = await query;
 
         if (!error) {
             const next = (data || []).map((item): InvoiceAdjustment => ({
-                invoice_number: normalizeInvoiceNumber(item.invoice_number),
+                invoice_number: normalizeInvoiceNumber(isSidoarjo ? String(item.invoice_number).slice(SIDOARJO_PREFIX.length) : item.invoice_number),
                 dp_amount: nonNegative(item.dp_amount),
                 manual_dp_amount: nonNegative(item.manual_dp_amount),
                 discount_amount: nonNegative(item.discount_amount),
@@ -87,12 +96,12 @@ export function useInvoiceAdjustments() {
         // production, error tetap terlihat agar deploy tidak diam-diam memakai
         // data browser yang tidak tersinkron antar perangkat.
         if (process.env.NODE_ENV === "development") {
-            setItems(readLocal());
+            setItems(readLocal(storageKey));
             setStorage("local-preview");
             return;
         }
         throw error;
-    }, []);
+    }, [isSidoarjo, storageKey]);
 
     useEffect(() => {
         const refresh = () => { void reload().catch((error) => console.error("Gagal memuat DP/diskon invoice:", error)); };
@@ -112,6 +121,7 @@ export function useInvoiceAdjustments() {
         if (!invoice) throw new Error("Nomor invoice wajib diisi sebelum mencatat DP atau diskon.");
 
         const current = toMap(items).get(invoice);
+        const databaseInvoice = `${prefix}${invoice}`;
         const next: InvoiceAdjustment = {
             invoice_number: invoice,
             dp_amount: nonNegative(current?.dp_amount),
@@ -128,8 +138,8 @@ export function useInvoiceAdjustments() {
                 ...(patch.discount_amount !== undefined ? { discount_amount: next.discount_amount } : {}),
             };
             const { error } = current
-                ? await supabase.from("invoice_adjustments").update(databasePatch).eq("invoice_number", invoice)
-                : await supabase.from("invoice_adjustments").insert({ invoice_number: invoice, ...databasePatch });
+                ? await supabase.from("invoice_adjustments").update(databasePatch).eq("invoice_number", databaseInvoice)
+                : await supabase.from("invoice_adjustments").insert({ invoice_number: databaseInvoice, ...databasePatch });
             if (error) throw error;
             setItems((previous) => [...previous.filter((item) => item.invoice_number !== invoice), next]);
             window.dispatchEvent(new Event(CHANGE_EVENT));
@@ -139,8 +149,8 @@ export function useInvoiceAdjustments() {
         if (storage !== "local-preview") throw new Error("Data DP/diskon masih dimuat. Coba beberapa saat lagi.");
         const nextItems = [...items.filter((item) => item.invoice_number !== invoice), next];
         setItems(nextItems);
-        writeLocal(nextItems);
-    }, [items, storage]);
+        writeLocal(storageKey, nextItems);
+    }, [items, prefix, storage, storageKey]);
 
     return {
         adjustments: useMemo(() => toMap(items), [items]),
