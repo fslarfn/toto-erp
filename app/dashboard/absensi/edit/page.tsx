@@ -1,6 +1,7 @@
 "use client";
 import DesktopOnly from "@/components/layout/DesktopOnly";
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { useKaryawan } from "@/lib/karyawan-store";
 import { supabase } from "@/lib/supabase-client";
@@ -86,7 +87,9 @@ const LEMBUR_OPTIONS = [
 
 /* ── Page ─────────────────────────────────────────────────────── */
 
-export function EditAbsensiContent({ operatingUnit = "toto_pusat" }: { operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
+function EditAbsensiContent() {
+    const pathname = usePathname();
+    const operatingUnit = pathname.startsWith("/dashboard/sidoarjo/") ? "toto_sidoarjo" : "toto_pusat";
     const { user } = useAuth();
     const { karyawan } = useKaryawan();
 
