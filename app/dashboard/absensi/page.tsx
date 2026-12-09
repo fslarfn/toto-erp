@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { useKaryawan, DataKaryawan } from "@/lib/karyawan-store";
 import { useAbsensi, AbsensiRecord, IzinRecord } from "@/lib/absensi-store";
 import { useLicense } from "@/lib/license-store";
+import { usePathname } from "next/navigation";
 
 /* ── Helpers umum ─────────────────────────────────────────────── */
 
@@ -69,7 +70,9 @@ function shiftWeek(dateStr: string, direction: -1 | 1): string {
 
 type ActiveTab = "rekap" | "mingguan" | "bulanan" | "izin" | "link";
 
-function AbsensiPage({ attendancePath = "/absen" }: { attendancePath?: string }) {
+function AbsensiPage() {
+    const pathname = usePathname();
+    const attendancePath = pathname.startsWith("/dashboard/sidoarjo/") ? "/sidoarjo-absen" : "/absen";
     const { karyawan } = useKaryawan();
     const { absensi, izin, deleteAbsensi, getAbsensiFoto, refreshFromLS, addIzin, deleteIzin } = useAbsensi();
     const { license } = useLicense();
@@ -975,10 +978,10 @@ const todayBtn: React.CSSProperties = {
 };
 
 // Di HP tampilkan keterangan "buka di komputer" (components/layout/DesktopOnly).
-export default function AbsensiPageMobileGuard({ attendancePath = "/absen" }: { attendancePath?: string }) {
+export default function AbsensiPageMobileGuard() {
     return (
         <DesktopOnly label="Absensi">
-            <AbsensiPage attendancePath={attendancePath} />
+            <AbsensiPage />
         </DesktopOnly>
     );
 }

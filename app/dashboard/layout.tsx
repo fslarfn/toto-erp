@@ -14,6 +14,7 @@ import { QuotationProvider } from "@/lib/quotation-store";
 import { CrmProvider } from "@/lib/crm-store";
 import { StoreProvider } from "@/lib/store";
 import { KaryawanProvider } from "@/lib/karyawan-store";
+import { AbsensiProvider } from "@/lib/absensi-store";
 import NotificationSettings from "@/components/notifications/NotificationSettings";
 import NotificationPanel from "@/components/NotificationPanel";
 import { useNotifications } from "@/hooks/useNotifications";
@@ -345,6 +346,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return (
         <StoreProvider key={`store-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
         <KaryawanProvider key={`karyawan-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
+        <AbsensiProvider key={`absensi-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : activeWorkspace === "alucurv" ? "alucurv" : "toto_pusat"}>
         <PesananProvider key={`pesanan-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
             <SuratJalanProvider key={`surat-jalan-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
                 <SJBahanProvider key={`sj-bahan-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
@@ -549,6 +551,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </SJBahanProvider>
             </SuratJalanProvider>
         </PesananProvider>
+        </AbsensiProvider>
         </KaryawanProvider>
         </StoreProvider>
     );
