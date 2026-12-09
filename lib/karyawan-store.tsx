@@ -95,7 +95,12 @@ async function fetchAllPaged(
     return all;
 }
 
-export function KaryawanProvider({ children }: { children: ReactNode }) {
+/**
+ * Payroll can run in either Toto Pusat or Toto Sidoarjo.  The same screen and
+ * calculation engine are used by both, while every query/write stays scoped to
+ * the selected operating unit.
+ */
+export function KaryawanProvider({ children, operatingUnit = "toto_pusat" }: { children: ReactNode; operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
     const [karyawan, setKaryawan] = useState<DataKaryawan[]>([]);
     const [gaji, setGaji] = useState<GajiRecord[]>([]);
     const [kasbon, setKasbon] = useState<KasbonRecord[]>([]);
@@ -121,9 +126,9 @@ export function KaryawanProvider({ children }: { children: ReactNode }) {
         (async () => {
             try {
                 const [k, g, b] = await Promise.all([
-                    fetchAllPaged((f, t) => supabase.from("karyawan").select("*").order("id").range(f, t)),
-                    fetchAllPaged((f, t) => supabase.from("gaji").select("*").order("id").range(f, t)),
-                    fetchAllPaged((f, t) => supabase.from("kasbon").select("*").order("id").range(f, t)),
+                    fetchAllPaged((f, t) => supabase.from("karyawan").select("*").eq("operating_unit", operatingUnit).order("id").range(f, t)),
+                    fetchAllPaged((f, t) => supabase.from("gaji").select("*").eq("operating_unit", operatingUnit).order("id").range(f, t)),
+                    fetchAllPaged((f, t) => supabase.from("kasbon").select("*").eq("operating_unit", operatingUnit).order("id").range(f, t)),
                 ]);
                 if (!cancelled()) {
                     setKaryawan(k as unknown as DataKaryawan[]);
@@ -136,29 +141,29 @@ export function KaryawanProvider({ children }: { children: ReactNode }) {
                 if (!cancelled()) setLoading(false);
             }
         })();
-    }, []);
+    }, [operatingUnit]);
 
     // Realtime Subscriptions — ikut lazy: baru connect setelah data mulai dimuat.
     useEffect(() => {
         if (!started) return;
         const channel = supabase
-            .channel("realtime_karyawan_store")
+            .channel(`realtime_karyawan_store_${operatingUnit}`)
             // 1. Karyawan
-            .on("postgres_changes", { event: "*", schema: "public", table: "karyawan" }, (payload) => {
+            .on("postgres_changes", { event: "*", schema: "public", table: "karyawan", filter: `operating_unit=eq.${operatingUnit}` }, (payload) => {
                 const { eventType, new: n, old: o } = payload;
                 if (eventType === "INSERT") setKaryawan(prev => [...prev, n as DataKaryawan]);
                 else if (eventType === "UPDATE") setKaryawan(prev => prev.map(x => x.id === (n as any).id ? { ...x, ...(n as any) } : x));
                 else if (eventType === "DELETE") setKaryawan(prev => prev.filter(x => x.id !== (o as any).id));
             })
             // 2. Gaji
-            .on("postgres_changes", { event: "*", schema: "public", table: "gaji" }, (payload) => {
+            .on("postgres_changes", { event: "*", schema: "public", table: "gaji", filter: `operating_unit=eq.${operatingUnit}` }, (payload) => {
                 const { eventType, new: n, old: o } = payload;
                 if (eventType === "INSERT") setGaji(prev => [...prev, n as GajiRecord]);
                 else if (eventType === "UPDATE") setGaji(prev => prev.map(x => x.id === (n as any).id ? { ...x, ...(n as any) } : x));
                 else if (eventType === "DELETE") setGaji(prev => prev.filter(x => x.id !== (o as any).id));
             })
             // 3. Kasbon
-            .on("postgres_changes", { event: "*", schema: "public", table: "kasbon" }, (payload) => {
+            .on("postgres_changes", { event: "*", schema: "public", table: "kasbon", filter: `operating_unit=eq.${operatingUnit}` }, (payload) => {
                 const { eventType, new: n, old: o } = payload;
                 if (eventType === "INSERT") setKasbon(prev => [...prev, n as KasbonRecord]);
                 else if (eventType === "UPDATE") setKasbon(prev => prev.map(x => x.id === (n as any).id ? { ...x, ...(n as any) } : x));
@@ -169,23 +174,23 @@ export function KaryawanProvider({ children }: { children: ReactNode }) {
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [started]);
+    }, [started, operatingUnit]);
 
     const addKaryawan = useCallback((k: Omit<DataKaryawan, "id">) => {
         // We rely solely on Real-time to add the item to the list
         // This prevents the "duplicate" bug where optimistic + real-time both add the item.
-        supabase.from("karyawan").insert(k as any).then();
-    }, []);
+        supabase.from("karyawan").insert({ ...k, operating_unit: operatingUnit } as any).then();
+    }, [operatingUnit]);
 
     const updateKaryawan = useCallback((id: number, patch: Partial<DataKaryawan>) => {
         setKaryawan(p => p.map(k => k.id === id ? { ...k, ...patch } : k));
-        supabase.from("karyawan").update(patch).eq("id", id).then();
-    }, []);
+        supabase.from("karyawan").update(patch).eq("id", id).eq("operating_unit", operatingUnit).then();
+    }, [operatingUnit]);
 
     const deleteKaryawan = useCallback((id: number) => {
         setKaryawan(p => p.filter(k => k.id !== id));
-        supabase.from("karyawan").delete().eq("id", id).then();
-    }, []);
+        supabase.from("karyawan").delete().eq("id", id).eq("operating_unit", operatingUnit).then();
+    }, [operatingUnit]);
 
     const upsertGaji = useCallback(async (g: Omit<GajiRecord, "id">) => {
         // We rely on real-time to update the UI
@@ -194,17 +199,18 @@ export function KaryawanProvider({ children }: { children: ReactNode }) {
             .select("id")
             .eq("karyawan_id", g.karyawan_id)
             .eq("periode", g.periode)
+            .eq("operating_unit", operatingUnit)
             .single();
 
         if (existing) {
-            await supabase.from("gaji").update(g as any).eq("id", existing.id);
+            await supabase.from("gaji").update(g as any).eq("id", existing.id).eq("operating_unit", operatingUnit);
         } else {
-            await supabase.from("gaji").insert(g as any);
+            await supabase.from("gaji").insert({ ...g, operating_unit: operatingUnit } as any);
         }
-    }, []);
+    }, [operatingUnit]);
 
     const addKasbon = useCallback((k: Omit<KasbonRecord, "id">) => {
-        supabase.from("kasbon").insert(k as any).then((res) => {
+        supabase.from("kasbon").insert({ ...k, operating_unit: operatingUnit } as any).then((res) => {
             if (!res.error) {
                 pushNotify({
                     notificationType: "kasbon",
@@ -214,17 +220,17 @@ export function KaryawanProvider({ children }: { children: ReactNode }) {
                 });
             }
         });
-    }, []);
+    }, [operatingUnit]);
 
     const updateKasbon = useCallback((id: number, patch: Partial<KasbonRecord>) => {
         setKasbon(p => p.map(k => k.id === id ? { ...k, ...patch } : k));
-        supabase.from("kasbon").update(patch).eq("id", id).then();
-    }, []);
+        supabase.from("kasbon").update(patch).eq("id", id).eq("operating_unit", operatingUnit).then();
+    }, [operatingUnit]);
 
     const deleteKasbon = useCallback((id: number) => {
         setKasbon(p => p.filter(k => k.id !== id));
-        supabase.from("kasbon").delete().eq("id", id).then();
-    }, []);
+        supabase.from("kasbon").delete().eq("id", id).eq("operating_unit", operatingUnit).then();
+    }, [operatingUnit]);
 
     return (
         <KaryawanCtx.Provider value={{

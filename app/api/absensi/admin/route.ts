@@ -39,7 +39,7 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
-    const { karyawan_id, nama_karyawan, tanggal, jam_masuk, jam_keluar, overtime_hours, status_kehadiran, catatan } = body;
+    const { karyawan_id, nama_karyawan, tanggal, jam_masuk, jam_keluar, overtime_hours, status_kehadiran, catatan, operating_unit = "toto_pusat" } = body;
 
     if (!karyawan_id || !nama_karyawan || !tanggal || !jam_masuk) {
       return NextResponse.json({ error: "karyawan_id, nama_karyawan, tanggal, jam_masuk wajib diisi" }, { status: 400 });
@@ -60,6 +60,7 @@ export async function POST(req: Request) {
       overtime_hours: Number(overtime_hours) || 0,
       status_kehadiran: status_kehadiran || "hadir",
       catatan: catatan || null,
+      operating_unit,
     }).select().single();
 
     if (error) throw error;
@@ -76,7 +77,7 @@ export async function PATCH(req: Request) {
 
   try {
     const body = await req.json();
-    const { id, jam_masuk, jam_keluar, overtime_hours, status_kehadiran, catatan } = body;
+    const { id, jam_masuk, jam_keluar, overtime_hours, status_kehadiran, catatan, operating_unit = "toto_pusat" } = body;
 
     if (!id) return NextResponse.json({ error: "id wajib diisi" }, { status: 400 });
 
@@ -95,7 +96,7 @@ export async function PATCH(req: Request) {
     if (status_kehadiran !== undefined) updates.status_kehadiran = status_kehadiran;
     if (catatan !== undefined) updates.catatan = catatan || null;
 
-    const { error } = await supabase.from("absensi").update(updates).eq("id", id);
+    const { error } = await supabase.from("absensi").update(updates).eq("id", id).eq("operating_unit", operating_unit);
     if (error) throw error;
     return NextResponse.json({ message: "Updated" });
   } catch (err: any) {
@@ -109,11 +110,11 @@ export async function DELETE(req: Request) {
   }
 
   try {
-    const { id } = await req.json();
+    const { id, operating_unit = "toto_pusat" } = await req.json();
     if (!id) return NextResponse.json({ error: "id wajib diisi" }, { status: 400 });
 
     const supabase = getServiceSupabase();
-    const { error } = await supabase.from("absensi").delete().eq("id", id);
+    const { error } = await supabase.from("absensi").delete().eq("id", id).eq("operating_unit", operating_unit);
     if (error) throw error;
     return NextResponse.json({ message: "Deleted" });
   } catch (err: any) {

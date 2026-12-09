@@ -108,7 +108,7 @@ const ABSENSI_COLS = "id, karyawan_id, nama_karyawan, tanggal, jam_masuk, jam_ke
 
 const AbsensiContext = createContext<AbsensiCtx | null>(null);
 
-export function AbsensiProvider({ children }: { children: ReactNode }) {
+export function AbsensiProvider({ children, operatingUnit = "toto_pusat" }: { children: ReactNode; operatingUnit?: "toto_pusat" | "toto_sidoarjo" | "alucurv" }) {
     const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
     const [izin, setIzin] = useState<IzinRecord[]>([]);
     const [loading, setLoading] = useState(true);
@@ -140,8 +140,8 @@ export function AbsensiProvider({ children }: { children: ReactNode }) {
             try {
                 // ── FASE 1: Hanya data hari ini (fast path untuk /absen) ──
                 const [{ data: todayAbs }, { data: todayIzin }] = await Promise.all([
-                    supabase.from("absensi").select(ABSENSI_COLS).eq("tanggal", today),
-                    supabase.from("izin_absensi").select("*").gte("tanggal", today),
+                    supabase.from("absensi").select(ABSENSI_COLS).eq("operating_unit", operatingUnit).eq("tanggal", today),
+                    supabase.from("izin_absensi").select("*").eq("operating_unit", operatingUnit).gte("tanggal", today),
                 ]);
 
                 if (!cancelled()) {
@@ -152,8 +152,8 @@ export function AbsensiProvider({ children }: { children: ReactNode }) {
 
                 // ── FASE 2: 90 hari terakhir (background, untuk dashboard) ──
                 const [{ data: histAbs }, { data: histIzin }] = await Promise.all([
-                    supabase.from("absensi").select(ABSENSI_COLS).gte("tanggal", cutoff).order("tanggal", { ascending: false }),
-                    supabase.from("izin_absensi").select("*").gte("tanggal", cutoff).order("tanggal", { ascending: false }),
+                    supabase.from("absensi").select(ABSENSI_COLS).eq("operating_unit", operatingUnit).gte("tanggal", cutoff).order("tanggal", { ascending: false }),
+                    supabase.from("izin_absensi").select("*").eq("operating_unit", operatingUnit).gte("tanggal", cutoff).order("tanggal", { ascending: false }),
                 ]);
 
                 if (!cancelled()) {
@@ -169,10 +169,10 @@ export function AbsensiProvider({ children }: { children: ReactNode }) {
                             const lsData = JSON.parse(lsRaw) as AbsensiRecord[];
                             if (lsData.length > 0 && (!histAbs || histAbs.length === 0)) {
                                 for (let i = 0; i < lsData.length; i += 50) {
-                                    await supabase.from("absensi").insert(lsData.slice(i, i + 50).map(a => absensiToDb(a)));
+                                    await supabase.from("absensi").insert(lsData.slice(i, i + 50).map(a => ({ ...absensiToDb(a), operating_unit: operatingUnit })));
                                 }
                                 const { data: freshData } = await supabase
-                                    .from("absensi").select(ABSENSI_COLS).gte("tanggal", cutoff).order("tanggal", { ascending: false });
+                                    .from("absensi").select(ABSENSI_COLS).eq("operating_unit", operatingUnit).gte("tanggal", cutoff).order("tanggal", { ascending: false });
                                 if (!cancelled() && freshData) setAbsensi(freshData.map(dbToAbsensi));
                                 localStorage.removeItem("totobaru_absensi");
                             }
@@ -183,14 +183,14 @@ export function AbsensiProvider({ children }: { children: ReactNode }) {
                 if (!cancelled()) setLoading(false);
             }
         })();
-    }, []);
+    }, [operatingUnit]);
 
     // ── REALTIME (ikut lazy: baru connect setelah data mulai dimuat) ──
     useEffect(() => {
         if (!started) return;
         const channel = supabase
-            .channel("realtime_absensi_v2")
-            .on("postgres_changes", { event: "*", schema: "public", table: "absensi" }, (payload) => {
+            .channel(`realtime_absensi_${operatingUnit}`)
+            .on("postgres_changes", { event: "*", schema: "public", table: "absensi", filter: `operating_unit=eq.${operatingUnit}` }, (payload) => {
                 const { eventType, new: n, old: o } = payload;
                 if (eventType === "INSERT") {
                     setAbsensi(prev => {
@@ -219,7 +219,7 @@ export function AbsensiProvider({ children }: { children: ReactNode }) {
                     setAbsensi(prev => prev.filter(x => x.id !== (o as any).id));
                 }
             })
-            .on("postgres_changes", { event: "*", schema: "public", table: "izin_absensi" }, (payload) => {
+            .on("postgres_changes", { event: "*", schema: "public", table: "izin_absensi", filter: `operating_unit=eq.${operatingUnit}` }, (payload) => {
                 const { eventType, new: n, old: o } = payload;
                 if (eventType === "INSERT") {
                     setIzin(prev => {
@@ -235,7 +235,7 @@ export function AbsensiProvider({ children }: { children: ReactNode }) {
             .subscribe();
 
         return () => { supabase.removeChannel(channel); };
-    }, [started]);
+    }, [started, operatingUnit]);
 
     // ── O(1) LOOKUP SETS ─────────────────────────────────────────
     // Menggantikan .some() O(n) per karyawan menjadi Set.has() O(1)
@@ -259,12 +259,12 @@ export function AbsensiProvider({ children }: { children: ReactNode }) {
         const newRec: AbsensiRecord = { ...a, id: tempId };
         setAbsensi(prev => [newRec, ...prev]);
         (async () => {
-            const { data } = await supabase.from("absensi").insert(absensiToDb(a)).select().single();
+            const { data } = await supabase.from("absensi").insert({ ...absensiToDb(a), operating_unit: operatingUnit }).select().single();
             if (data) {
                 setAbsensi(prev => prev.map(x => x.id === tempId ? dbToAbsensi(data as Record<string, any>) : x));
             }
         })();
-    }, []);
+    }, [operatingUnit]);
 
     const updateAbsensiPulang = useCallback((
         karyawan_id: number,
@@ -281,13 +281,13 @@ export function AbsensiProvider({ children }: { children: ReactNode }) {
                     const diffMin = Math.max(0, hk * 60 + mk - (hm * 60 + mm));
                     const total_jam_kerja = `${Math.floor(diffMin / 60)}j ${diffMin % 60}m`;
                     const updated = { ...a, jam_keluar, foto_keluar_base64, total_jam_kerja, overtime_hours };
-                    supabase.from("absensi").update({ jam_keluar, foto_keluar_url: foto_keluar_base64, total_jam_kerja, overtime_hours }).eq("id", a.id).then();
+                    supabase.from("absensi").update({ jam_keluar, foto_keluar_url: foto_keluar_base64, total_jam_kerja, overtime_hours }).eq("id", a.id).eq("operating_unit", operatingUnit).then();
                     return updated;
                 }
                 return a;
             });
         });
-    }, []);
+    }, [operatingUnit]);
 
     const getAbsensiByDate = useCallback((tanggal: string) =>
         absensi.filter(a => a.tanggal === tanggal), [absensi]);
@@ -306,37 +306,37 @@ export function AbsensiProvider({ children }: { children: ReactNode }) {
 
     const deleteAbsensi = useCallback((id: number) => {
         setAbsensi(prev => prev.filter(a => a.id !== id));
-        supabase.from("absensi").delete().eq("id", id).then();
-    }, []);
+        supabase.from("absensi").delete().eq("id", id).eq("operating_unit", operatingUnit).then();
+    }, [operatingUnit]);
 
     const getAbsensiFoto = useCallback(async (id: number) => {
-        const { data } = await supabase.from("absensi").select("foto_masuk_url, foto_keluar_url").eq("id", id).single();
+        const { data } = await supabase.from("absensi").select("foto_masuk_url, foto_keluar_url").eq("id", id).eq("operating_unit", operatingUnit).single();
         return {
             masuk: (data?.foto_masuk_url as string) || "",
             keluar: (data?.foto_keluar_url as string) || "",
         };
-    }, []);
+    }, [operatingUnit]);
 
     const refreshFromLS = useCallback(() => {
         const cutoff = getNinetyDaysAgo();
         (async () => {
             const [{ data }, { data: izinData }] = await Promise.all([
-                supabase.from("absensi").select(ABSENSI_COLS).gte("tanggal", cutoff).order("tanggal", { ascending: false }),
-                supabase.from("izin_absensi").select("*").gte("tanggal", cutoff).order("tanggal", { ascending: false }),
+                supabase.from("absensi").select(ABSENSI_COLS).eq("operating_unit", operatingUnit).gte("tanggal", cutoff).order("tanggal", { ascending: false }),
+                supabase.from("izin_absensi").select("*").eq("operating_unit", operatingUnit).gte("tanggal", cutoff).order("tanggal", { ascending: false }),
             ]);
             if (data) setAbsensi(data.map(dbToAbsensi));
             if (izinData) setIzin(izinData as IzinRecord[]);
         })();
-    }, []);
+    }, [operatingUnit]);
 
     const addIzin = useCallback((i: Omit<IzinRecord, "id" | "created_at">) => {
-        supabase.from("izin_absensi").insert(i as any).then();
-    }, []);
+        supabase.from("izin_absensi").insert({ ...i, operating_unit: operatingUnit } as any).then();
+    }, [operatingUnit]);
 
     const deleteIzin = useCallback((id: number) => {
         setIzin(prev => prev.filter(i => i.id !== id));
-        supabase.from("izin_absensi").delete().eq("id", id).then();
-    }, []);
+        supabase.from("izin_absensi").delete().eq("id", id).eq("operating_unit", operatingUnit).then();
+    }, [operatingUnit]);
 
     return (
         <AbsensiContext.Provider

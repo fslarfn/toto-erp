@@ -1,6 +1,7 @@
 "use client";
 import DesktopOnly from "@/components/layout/DesktopOnly";
 import React, { useState, useMemo, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import { useKaryawan, DataKaryawan, StatusKaryawan, GajiRecord, KasbonRecord } from "@/lib/karyawan-store";
@@ -1410,7 +1411,14 @@ function TabKasbon() {
    MAIN PAGE
 ================================================================ */
 function KaryawanPage() {
-    const [activeTab, setActiveTab] = useState<"data" | "gaji" | "kasbon">("data");
+    const searchParams = useSearchParams();
+    const requestedTab = searchParams.get("tab");
+    const tabFromUrl = requestedTab === "gaji" || requestedTab === "kasbon" ? requestedTab : "data";
+    const [activeTab, setActiveTab] = useState<"data" | "gaji" | "kasbon">(tabFromUrl);
+
+    useEffect(() => {
+        setActiveTab(tabFromUrl);
+    }, [tabFromUrl]);
 
     const tabStyle = (key: typeof activeTab): React.CSSProperties => ({
         padding: "10px 22px", fontSize: 13, fontWeight: 700, border: "none",

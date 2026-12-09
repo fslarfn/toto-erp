@@ -86,7 +86,7 @@ const LEMBUR_OPTIONS = [
 
 /* ── Page ─────────────────────────────────────────────────────── */
 
-function EditAbsensiPage() {
+function EditAbsensiPage({ operatingUnit = "toto_pusat" }: { operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
     const { user } = useAuth();
     const { karyawan } = useKaryawan();
 
@@ -117,6 +117,7 @@ function EditAbsensiPage() {
             let q = supabase
                 .from("absensi")
                 .select("id, karyawan_id, nama_karyawan, tanggal, jam_masuk, jam_keluar, is_telat, overtime_hours, status_kehadiran, catatan, total_jam_kerja")
+                .eq("operating_unit", operatingUnit)
                 .gte("tanggal", startDate)
                 .lte("tanggal", endDate)
                 .order("tanggal", { ascending: false });
@@ -131,7 +132,7 @@ function EditAbsensiPage() {
         } finally {
             setLoading(false);
         }
-    }, [filterKaryawan, filterBulan]);
+    }, [filterKaryawan, filterBulan, operatingUnit]);
 
     useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -181,7 +182,7 @@ function EditAbsensiPage() {
             if (modal === "add") {
                 const res = await fetch("/api/absensi/admin", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: { "Content-Type": "application/json", "x-username": user?.username || "" },
                     body: JSON.stringify({
                         karyawan_id: parseInt(form.karyawan_id),
                         nama_karyawan: form.nama_karyawan,
@@ -191,6 +192,7 @@ function EditAbsensiPage() {
                         overtime_hours: parseFloat(form.overtime_hours) || 0,
                         status_kehadiran: form.status_kehadiran,
                         catatan: form.catatan || null,
+                        operating_unit: operatingUnit,
                     }),
                 });
                 if (!res.ok) {
@@ -200,7 +202,7 @@ function EditAbsensiPage() {
             } else {
                 const res = await fetch("/api/absensi/admin", {
                     method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
+                    headers: { "Content-Type": "application/json", "x-username": user?.username || "" },
                     body: JSON.stringify({
                         id: editId,
                         jam_masuk: form.jam_masuk,
@@ -208,6 +210,7 @@ function EditAbsensiPage() {
                         overtime_hours: parseFloat(form.overtime_hours) || 0,
                         status_kehadiran: form.status_kehadiran,
                         catatan: form.catatan || null,
+                        operating_unit: operatingUnit,
                     }),
                 });
                 if (!res.ok) {
@@ -232,8 +235,8 @@ function EditAbsensiPage() {
         try {
             const res = await fetch("/api/absensi/admin", {
                 method: "DELETE",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ id }),
+                headers: { "Content-Type": "application/json", "x-username": user?.username || "" },
+                body: JSON.stringify({ id, operating_unit: operatingUnit }),
             });
             if (!res.ok) {
                 const e = await res.json();
@@ -541,10 +544,10 @@ function EditAbsensiPage() {
 }
 
 // Di HP tampilkan keterangan "buka di komputer" (components/layout/DesktopOnly).
-export default function EditAbsensiPageMobileGuard() {
+export default function EditAbsensiPageMobileGuard({ operatingUnit = "toto_pusat" }: { operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
     return (
         <DesktopOnly label="Edit Absen">
-            <EditAbsensiPage />
+            <EditAbsensiPage operatingUnit={operatingUnit} />
         </DesktopOnly>
     );
 }

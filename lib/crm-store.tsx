@@ -61,7 +61,7 @@ type Ctx = {
 
 const CrmCtx = createContext<Ctx | null>(null);
 
-export function CrmProvider({ children }: { children: ReactNode }) {
+export function CrmProvider({ children, operatingUnit = "toto_pusat" }: { children: ReactNode; operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
     const [customers, setCustomers] = useState<Customer[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -88,6 +88,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
                 while (true) {
                     const { data, error } = await supabase
                         .from("customers").select("*")
+                        .eq("operating_unit", operatingUnit)
                         .order("name", { ascending: true })
                         .range(from, from + 999);
                     if (error) { console.error("Error fetching customers:", error); break; }
@@ -98,14 +99,14 @@ export function CrmProvider({ children }: { children: ReactNode }) {
             } catch (e) { console.error("CRM fetch error:", e); }
             finally { if (!cancelledRef.current) setLoading(false); }
         })();
-    }, []);
+    }, [operatingUnit]);
 
     // Realtime — ikut lazy: baru connect setelah data mulai dimuat.
     useEffect(() => {
         if (!started) return;
         const channel = supabase
-            .channel("realtime_customers")
-            .on("postgres_changes", { event: "*", schema: "public", table: "customers" }, (payload) => {
+            .channel(`realtime_customers_${operatingUnit}`)
+            .on("postgres_changes", { event: "*", schema: "public", table: "customers", filter: `operating_unit=eq.${operatingUnit}` }, (payload) => {
                 const { eventType, new: n, old: o } = payload;
                 if (eventType === "INSERT") {
                     setCustomers(prev => prev.some(x => x.id === (n as { id: string }).id) ? prev : [...prev, dbToCustomer(n)].sort((a, b) => a.name.localeCompare(b.name)));
@@ -117,26 +118,26 @@ export function CrmProvider({ children }: { children: ReactNode }) {
             })
             .subscribe();
         return () => { supabase.removeChannel(channel); };
-    }, [started]);
+    }, [started, operatingUnit]);
 
     const addCustomer = useCallback(async (c: Omit<Customer, "id" | "createdAt" | "updatedAt">) => {
-        const { error } = await supabase.from("customers").insert(customerToDb(c));
+        const { error } = await supabase.from("customers").insert({ ...customerToDb(c), operating_unit: operatingUnit });
         if (error) throw error;
-    }, []);
+    }, [operatingUnit]);
 
     const updateCustomer = useCallback(async (id: string, updates: Partial<Customer>) => {
         setCustomers(prev => prev.map(c => c.id === id ? { ...c, ...updates } : c)); // optimistik
         const { error } = await supabase.from("customers")
             .update({ ...customerToDb(updates), updated_at: new Date().toISOString() })
-            .eq("id", id);
+            .eq("id", id).eq("operating_unit", operatingUnit);
         if (error) throw error;
-    }, []);
+    }, [operatingUnit]);
 
     const deleteCustomer = useCallback(async (id: string) => {
         setCustomers(prev => prev.filter(c => c.id !== id));
-        const { error } = await supabase.from("customers").delete().eq("id", id);
+        const { error } = await supabase.from("customers").delete().eq("id", id).eq("operating_unit", operatingUnit);
         if (error) throw error;
-    }, []);
+    }, [operatingUnit]);
 
     const importNames = useCallback(async (names: string[]): Promise<number> => {
         // Unik + bersih, lalu buang yang sudah ada (berdasarkan nama ternormalisasi).
@@ -153,7 +154,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         if (toInsert.length === 0) return 0;
 
         // Coba batch dulu.
-        const { error } = await supabase.from("customers").insert(toInsert);
+        const { error } = await supabase.from("customers").insert(toInsert.map((row) => ({ ...row, operating_unit: operatingUnit })));
         if (!error) return toInsert.length;
 
         // Tabel belum ada → pesan jelas (suruh jalankan migration).
@@ -165,12 +166,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         // Error lain (mis. 1 nama bentrok unique) → fallback per baris, lewati yang gagal.
         let ok = 0;
         for (const row of toInsert) {
-            const { error: e } = await supabase.from("customers").insert(row);
+            const { error: e } = await supabase.from("customers").insert({ ...row, operating_unit: operatingUnit });
             if (!e) ok++;
         }
         if (ok === 0) throw error; // semua gagal → lempar error asli
         return ok;
-    }, [customers]);
+    }, [customers, operatingUnit]);
 
     return (
         <CrmCtx.Provider value={{ customers, loading, addCustomer, updateCustomer, deleteCustomer, importNames, ensureLoaded }}>

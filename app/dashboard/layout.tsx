@@ -153,7 +153,6 @@ const SIDOARJO_NAV_ITEMS = [
             { href: "/dashboard/sidoarjo/karyawan", label: "Karyawan", module: "karyawan", icon: KaryawanIcon },
             { href: "/dashboard/sidoarjo/absensi", label: "Absensi", module: "absensi", icon: AbsensiIcon },
             { href: "/dashboard/sidoarjo/absensi/edit", label: "Edit Absen", module: "absensi-edit", icon: EditAbsenIcon },
-            { href: "/dashboard/sidoarjo/gaji", label: "Gaji & Slip", module: "keuangan", icon: WalletIcon },
         ],
     },
     {
@@ -349,7 +348,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <SJBahanProvider key={`sj-bahan-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
                     <TagihanBahanProvider key={`tagihan-bahan-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
                         <QuotationProvider key={`quotation-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
-                        <CrmProvider>
+                        <CrmProvider key={`crm-${activeWorkspace}`} operatingUnit={activeWorkspace === "sidoarjo" ? "toto_sidoarjo" : "toto_pusat"}>
                 <div id="app-container" className={containerClass} style={{ background: isCockpit ? "#F5EBDD" : "var(--bg)" }}>
                     {/* Mobile Backdrop */}
                     <div id="sidebar-backdrop" onClick={() => setMobileOpen(false)} />

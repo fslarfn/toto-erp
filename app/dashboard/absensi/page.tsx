@@ -69,7 +69,7 @@ function shiftWeek(dateStr: string, direction: -1 | 1): string {
 
 type ActiveTab = "rekap" | "mingguan" | "bulanan" | "izin" | "link";
 
-function AbsensiPage() {
+function AbsensiPage({ attendancePath = "/absen" }: { attendancePath?: string }) {
     const { karyawan } = useKaryawan();
     const { absensi, izin, deleteAbsensi, getAbsensiFoto, refreshFromLS, addIzin, deleteIzin } = useAbsensi();
     const { license } = useLicense();
@@ -224,7 +224,7 @@ function AbsensiPage() {
 
     const copyLink = () => {
         const base = typeof window !== "undefined" ? window.location.origin : "";
-        navigator.clipboard.writeText(`${base}/absen`);
+        navigator.clipboard.writeText(`${base}${attendancePath}`);
         setLinkCopied(true);
         setTimeout(() => setLinkCopied(false), 2000);
     };
@@ -246,7 +246,7 @@ function AbsensiPage() {
         setTimeout(() => setIzinSubmitting(false), 800);
     }, [izinForm, karyawan, addIzin]);
 
-    const absenLink = typeof window !== "undefined" ? `${window.location.origin}/absen` : "/absen";
+    const absenLink = typeof window !== "undefined" ? `${window.location.origin}${attendancePath}` : attendancePath;
 
     const tabs: { key: ActiveTab; label: string }[] = [
         { key: "rekap", label: "📊 Harian" },
@@ -975,10 +975,10 @@ const todayBtn: React.CSSProperties = {
 };
 
 // Di HP tampilkan keterangan "buka di komputer" (components/layout/DesktopOnly).
-export default function AbsensiPageMobileGuard() {
+export default function AbsensiPageMobileGuard({ attendancePath = "/absen" }: { attendancePath?: string }) {
     return (
         <DesktopOnly label="Absensi">
-            <AbsensiPage />
+            <AbsensiPage attendancePath={attendancePath} />
         </DesktopOnly>
     );
 }

@@ -239,13 +239,13 @@ function KategoriRow({ r, upIsGood = false }: { r: { name: string; total: number
 /* =========================================================
    TAB 2: Aging Piutang
 ========================================================= */
-function TabAgingPiutang() {
+function TabAgingPiutang({ operatingUnit }: { operatingUnit: "toto_pusat" | "toto_sidoarjo" }) {
     const [year, setYear] = useState(new Date().getFullYear());
 
     // Sumber & rumus SAMA dengan Dashboard/Cockpit: lib/piutang
     // (query is_paid=false langsung dari DB, paged — bebas cap 1000 baris,
     // dedup per invoice; tabel orders legacy tidak dihitung lagi agar tidak dobel).
-    const { data: unpaidRows } = useSWR("piutang-unpaid-rows", fetchUnpaidPesananRows, { dedupingInterval: 5000 });
+    const { data: unpaidRows } = useSWR(["piutang-unpaid-rows", operatingUnit], () => fetchUnpaidPesananRows(operatingUnit), { dedupingInterval: 5000 });
 
     const piutangData = useMemo(() => {
         const rows = (unpaidRows ?? []).filter(r => (r.tanggal || "").startsWith(String(year)));
@@ -649,7 +649,7 @@ function TabProdukTerlaris() {
 /* =========================================================
    MAIN EXPORT
 ========================================================= */
-export default function LaporanPage() {
+export default function LaporanPage({ operatingUnit = "toto_pusat" }: { operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
     const [activeTab, setActiveTab] = useState<"labarugi" | "aging" | "operator" | "produk">("labarugi");
 
     const tabStyle = (key: typeof activeTab): React.CSSProperties => ({
@@ -676,7 +676,7 @@ export default function LaporanPage() {
             <div style={{ flex: 1, overflowY: "auto", padding: "16px 8px 8px 8px" }}>
                 {activeTab === "labarugi" && <div style={{ margin: "0 16px 14px", padding: "10px 12px", background: "#FFF9E8", border: "1px solid #F3D08B", borderRadius: 8, color: "#875F13", fontSize: 11 }}>Halaman ini menunjukkan pergerakan kas dari menu Keuangan, bukan laba rugi akrual. Gunakan <Link href="/dashboard/pajak" style={{ color: "#7C5C3E", fontWeight: 800 }}>Akuntansi & Pajak → Laporan</Link> untuk laporan laba rugi, posisi keuangan, arus kas, dan neraca saldo.</div>}
                 {activeTab === "labarugi" && <TabLabaRugi />}
-                {activeTab === "aging" && <TabAgingPiutang />}
+                {activeTab === "aging" && <TabAgingPiutang operatingUnit={operatingUnit} />}
                 {activeTab === "operator" && <TabProduktivitas />}
                 {activeTab === "produk" && <TabProdukTerlaris />}
             </div>
