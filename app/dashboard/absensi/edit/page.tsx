@@ -86,7 +86,7 @@ const LEMBUR_OPTIONS = [
 
 /* ── Page ─────────────────────────────────────────────────────── */
 
-function EditAbsensiPage({ operatingUnit = "toto_pusat" }: { operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
+export function EditAbsensiContent({ operatingUnit = "toto_pusat" }: { operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
     const { user } = useAuth();
     const { karyawan } = useKaryawan();
 
@@ -544,10 +544,10 @@ function EditAbsensiPage({ operatingUnit = "toto_pusat" }: { operatingUnit?: "to
 }
 
 // Di HP tampilkan keterangan "buka di komputer" (components/layout/DesktopOnly).
-export default function EditAbsensiPageMobileGuard({ operatingUnit = "toto_pusat" }: { operatingUnit?: "toto_pusat" | "toto_sidoarjo" }) {
+export default function EditAbsensiPageMobileGuard() {
     return (
         <DesktopOnly label="Edit Absen">
-            <EditAbsensiPage operatingUnit={operatingUnit} />
+            <EditAbsensiContent />
         </DesktopOnly>
     );
 }
